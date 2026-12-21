@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}Endpoint Security Audit — SecureVault{% endblock %}
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Endpoint Security Audit</h1>
+        <p class="page-subtitle">Read-only Windows host hardening inspection. Never modifies services, firewall rules, or OS policies.</p>
+    </div>
+    <form method="POST" action="{{ url_for('endpoint_audit') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-primary">Run Read-Only Audit</button>
+    </form>
+</div>
+
+{% if report %}
+    <div class="stat-grid">
+        <div class="stat-card">
+            <div class="stat-label">Pass</div>
+            <div class="stat-value ok">{{ report['counts']['PASS'] }}</div>
+            <div class="stat-note">Verified enabled/safe</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Warning</div>
+            <div class="stat-value warn">{{ report['counts']['WARNING'] }}</div>
+            <div class="stat-note">Unverified or review recommended</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Fail</div>
+            <div class="stat-value {% if report['counts']['FAIL'] > 0 %}danger{% else %}ok{% endif %}">{{ report['counts']['FAIL'] }}</div>
+            <div class="stat-note">Action recommended</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Host OS</div>
+            <div class="stat-value">{{ report['os'] }}</div>
+            <div class="stat-note">Checked {{ report['checked_at'][:19].replace('T', ' ') }} UTC</div>
+        </div>
+    </div>
+
+    <section class="card">
+        <div class="card-header">
+            <h2 class="card-title">Inspection Results</h2>
+            <span class="badge badge-neutral">Read-Only</span>
+        </div>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr><th>Control</th><th>Status</th><th>Finding</th><th>Notes</th></tr>
+                </thead>
+                <tbody>
+                    {% for item in report['checks'] %}
+                    <tr>
+                        <td><strong>{{ item['name'] }}</strong></td>
+                        <td>
+                            {% if item['status'] == 'PASS' %}<span class="badge badge-ok">Pass</span>
+                            {% elif item['status'] == 'FAIL' %}<span class="badge badge-danger">Fail</span>
+                            {% elif item['status'] == 'WARNING' %}<span class="badge badge-warn">Warning</span>
+                            {% else %}<span class="badge badge-neutral">{{ item['status'] }}</span>{% endif %}
+                        </td>
+                        <td>{{ item['summary'] }}</td>
+                        <td class="mono">{{ item['detail'] or '—' }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <div class="note-box">
+            Controls that cannot be verified under the current user's permissions (for example, BitLocker without elevation) are reported as <strong>Warning</strong> — never falsely marked as Pass.
+        </div>
+    </section>
+{% else %}
+    <section class="card">
+        <h2 class="card-title">On-Demand Host Check</h2>
+        <p class="card-desc">Click <strong>Run Read-Only Audit</strong> to inspect Windows Firewall profiles, Defender/AV, Windows Update, BitLocker, SMBv1, Remote Registry, RDP exposure, and listening TCP ports.</p>
+        <div class="note-box">
+            This check executes read-only PowerShell queries and records a summary event (<code>ENDPOINT_AUDIT_RUN</code>) in the HMAC-SHA256 audit log. It does not change host configuration.
+        </div>
+    </section>
+{% endif %}
+{% endblock %}

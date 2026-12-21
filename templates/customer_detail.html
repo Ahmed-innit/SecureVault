@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block title %}{{ customer['full_name'] }} — Customer Record{% endblock %}
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Customer Record: {{ customer['full_name'] }}</h1>
+        <p class="page-subtitle">Record ID <span class="mono">#{{ customer['id'] }}</span> · Protected by AES-256-GCM {% if customer['aad_protected'] %}with v2 AAD binding{% else %}(legacy compatibility mode){% endif %}.</p>
+    </div>
+    <a href="{{ url_for('dashboard') }}" class="btn btn-secondary">Back to Dashboard</a>
+</div>
+
+{% if not customer['fields_ok'] %}
+<div class="alert alert-error" role="alert">
+    One or more protected fields failed AES-GCM integrity verification and could not be decrypted. This incident has been recorded in the audit log.
+</div>
+{% endif %}
+
+<section class="card">
+    <div class="card-header">
+        <div>
+            <h2 class="card-title">Sensitive Customer Data (Masked by Default)</h2>
+            <p class="card-desc">Click <strong>Reveal</strong> to decrypt a single field for legitimate verification. Every reveal writes a <code>PII_VIEWED</code> event (without plaintext data) and re-masks automatically after {{ auto_hide_seconds }} seconds or on page refresh.</p>
+        </div>
+        <span class="badge {% if customer['aad_protected'] %}badge-ok{% else %}badge-warn{% endif %}">
+            {{ 'AAD Bound' if customer['aad_protected'] else 'Legacy Ciphertext' }}
+        </span>
+    </div>
+
+    <div class="pii-list">
+        {% for key, label, masked in [('cnic', 'National ID (CNIC)', customer['cnic_masked']), ('income', 'Monthly Income', customer['income_masked']), ('account', 'Bank Account Number', customer['account_masked'])] %}
+        <div class="pii-row" data-pii-field="detail-{{ customer['id'] }}-{{ key }}">
+            <div class="pii-meta">
+                <span class="pii-label">{{ label }}</span>
+                <span class="pii-value" data-pii-value data-masked-value="{{ masked }}" data-state="masked">{{ masked }}</span>
+            </div>
+            <div class="pii-actions">
+                <span class="pii-timer" data-pii-timer></span>
+                <button type="button" class="btn btn-secondary btn-sm"
+                        data-reveal-url="{{ url_for('reveal_customer_field', customer_id=customer['id']) }}"
+                        data-field="{{ key }}"
+                        data-csrf="{{ csrf_token() }}">Reveal</button>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+</section>
+
+<section class="card">
+    <div class="card-header">
+        <h2 class="card-title">Loan History</h2>
+    </div>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr><th>Loan ID</th><th>Amount (PKR)</th><th>Purpose</th><th>Status</th><th>Decision Date (UTC)</th>{% if role == 'officer' %}<th>Action</th>{% endif %}</tr>
+            </thead>
+            <tbody>
+                {% for loan in loans %}
+                <tr>
+                    <td class="mono">#{{ loan['id'] }}</td>
+                    <td class="mono">{{ "{:,.2f}".format(loan['amount']) }}</td>
+                    <td>{{ loan['purpose'] }}</td>
+                    <td>
+                        {% if loan['status'] == 'APPROVED' %}<span class="badge badge-ok">Approved</span>
+                        {% elif loan['status'] == 'REJECTED' %}<span class="badge badge-danger">Rejected</span>
+                        {% else %}<span class="badge badge-warn">Pending</span>{% endif %}
+                    </td>
+                    <td class="mono">{{ loan['decided_at'][:19].replace('T', ' ') if loan['decided_at'] else '—' }}</td>
+                    {% if role == 'officer' %}
+                    <td>
+                        {% if loan['status'] == 'PENDING' %}
+                        <form method="POST" action="{{ url_for('decide_loan', loan_id=loan['id']) }}" class="inline-form">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <input type="text" name="decision_notes" class="input input-compact" maxlength="240" placeholder="Optional note" aria-label="Decision note">
+                            <button type="submit" name="decision" value="APPROVED" class="btn btn-primary btn-sm">Approve</button>
+                            <button type="submit" name="decision" value="REJECTED" class="btn btn-danger btn-sm">Reject</button>
+                        </form>
+                        {% else %}
+                        <span class="badge badge-neutral">Signed & Locked</span>
+                        {% endif %}
+                    </td>
+                    {% endif %}
+                </tr>
+                {% else %}
+                <tr><td colspan="{% if role == 'officer' %}6{% else %}5{% endif %}" class="empty-state">No loans recorded for this customer.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endblock %}

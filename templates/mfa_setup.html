@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}MFA Security — SecureVault{% endblock %}
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Multi-Factor Authentication (TOTP)</h1>
+        <p class="page-subtitle">RFC 6238 time-based one-time passwords protect accounts against credential theft.</p>
+    </div>
+    <a href="{{ url_for('dashboard') }}" class="btn btn-secondary">Back to Dashboard</a>
+</div>
+
+<section class="card">
+    {% if is_mandatory %}
+        <div class="card-header">
+            <h2 class="card-title">Mandatory Staff MFA Policy</h2>
+            <span class="badge badge-ok">Enforced</span>
+        </div>
+        <p>Your <strong>{{ role | upper }}</strong> role has privileged access to lending decisions or system controls. TOTP multi-factor authentication is mandatory and cannot be disabled from the web portal.</p>
+        <div class="note-box">
+            Existing TOTP secrets are never displayed inside the application. If you need to re-provision a lost authenticator device, contact the system owner to rotate your secret offline.
+        </div>
+    {% elif mfa_enabled %}
+        <div class="card-header">
+            <h2 class="card-title">Optional MFA Active</h2>
+            <span class="badge badge-ok">Enabled</span>
+        </div>
+        <p>Every sign-in to your account requires both your password and a 6-digit code from your authenticator app.</p>
+        <form method="POST" action="{{ url_for('mfa_disable') }}" class="form-group">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label class="form-label" for="disable_password">Confirm current password to disable optional MFA</label>
+            <div class="actions-row">
+                <input class="input" id="disable_password" name="password" type="password" required placeholder="Current password">
+                <button type="submit" class="btn btn-danger">Disable MFA</button>
+            </div>
+        </form>
+    {% else %}
+        <div class="card-header">
+            <h2 class="card-title">Enable Optional TOTP MFA</h2>
+            <span class="badge badge-neutral">Not Enabled</span>
+        </div>
+        <p>Scan the QR code below with Google Authenticator, Microsoft Authenticator, or Authy, then enter the 6-digit verification code to activate MFA.</p>
+        {% if qr_uri %}
+        <div class="qr-box">
+            <img src="{{ qr_uri }}" alt="TOTP MFA setup QR code">
+        </div>
+        {% endif %}
+        <form method="POST" action="{{ url_for('mfa_enable') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="form-group">
+                <label class="form-label" for="verify_code">6-Digit Verification Code</label>
+                <input class="input mono" id="verify_code" name="totp_code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="000000">
+            </div>
+            <button type="submit" class="btn btn-primary">Verify & Enable MFA</button>
+        </form>
+        <div class="note-box">
+            For security, this QR code is bound to a temporary setup secret and is only saved after you prove possession with a valid 6-digit code.
+        </div>
+    {% endif %}
+</section>
+{% endblock %}

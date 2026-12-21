@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}Security Event Timeline — SecureVault{% endblock %}
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Security Event Timeline</h1>
+        <p class="page-subtitle">
+            {% if role in ('auditor', 'admin') %}
+                Full system event stream sourced directly from the hash-chained audit ledger.
+            {% elif role == 'officer' %}
+                Scoped view showing your own operational actions and assigned loan events.
+            {% else %}
+                Personal activity history showing only events associated with your account.
+            {% endif %}
+        </p>
+    </div>
+    <span class="badge badge-info">{{ events | length }} event{{ '' if events | length == 1 else 's' }}</span>
+</div>
+
+<section class="card">
+    <form method="GET" action="{{ url_for('timeline') }}" class="filter-bar">
+        <div>
+            <label class="form-label" for="q">Search</label>
+            <input class="input" id="q" name="q" type="text" value="{{ query }}" placeholder="Actor, action, or details">
+        </div>
+        <div>
+            <label class="form-label" for="category">Category</label>
+            <select class="select" id="category" name="category">
+                {% for cat in categories %}
+                <option value="{{ cat }}" {% if category_filter == cat %}selected{% endif %}>{{ cat | capitalize }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div>
+            <label class="form-label" for="from">From Date</label>
+            <input class="input" id="from" name="from" type="date" value="{{ date_from }}">
+        </div>
+        <div>
+            <label class="form-label" for="to">To Date</label>
+            <input class="input" id="to" name="to" type="date" value="{{ date_to }}">
+        </div>
+        <div class="actions-row">
+            <button type="submit" class="btn btn-primary">Apply</button>
+            <a href="{{ url_for('timeline') }}" class="btn btn-secondary">Reset</a>
+        </div>
+    </form>
+
+    <div class="timeline">
+        {% for ev in events %}
+        <div class="timeline-item sev-{{ ev['severity'] }}">
+            <div class="tl-time">{{ ev['timestamp'][:19].replace('T', ' ') }} UTC</div>
+            <div>
+                <span class="badge {% if ev['severity'] == 'critical' %}badge-danger{% elif ev['severity'] == 'warning' %}badge-warn{% elif ev['severity'] == 'ok' %}badge-ok{% else %}badge-neutral{% endif %}">
+                    {{ ev['category'] }}
+                </span>
+            </div>
+            <div>
+                <div class="tl-action">{{ ev['action'] }}</div>
+                <div class="tl-details">{{ ev['details'] }}</div>
+            </div>
+            <div class="tl-actor">{{ ev['actor'] }}</div>
+        </div>
+        {% else %}
+        <div class="empty-state">No security events match your current filters and role scope.</div>
+        {% endfor %}
+    </div>
+</section>
+{% endblock %}

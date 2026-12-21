@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}SecureVault Micro-Finance{% endblock %}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+</head>
+<body>
+    {% if session.get('username') %}
+    <header class="topbar">
+        <div class="topbar-inner">
+            <div class="brand">
+                <a class="brand-mark" href="{{ url_for('dashboard') }}">
+                    <span class="brand-dot" aria-hidden="true"></span>
+                    SECUREVAULT
+                </a>
+                <span class="brand-sub">Micro-Finance Security Operations</span>
+            </div>
+
+            <nav class="nav-links" aria-label="Primary">
+                <a href="{{ url_for('dashboard') }}" class="{% if request.endpoint == 'dashboard' %}active{% endif %}">Dashboard</a>
+                <a href="{{ url_for('timeline') }}" class="{% if request.endpoint == 'timeline' %}active{% endif %}">Security Timeline</a>
+                {% if session.get('role') in ('auditor', 'admin') %}
+                <a href="{{ url_for('audit') }}" class="{% if request.endpoint == 'audit' %}active{% endif %}">Audit Log</a>
+                {% endif %}
+                {% if session.get('role') == 'admin' %}
+                <a href="{{ url_for('endpoint_audit') }}" class="{% if request.endpoint == 'endpoint_audit' %}active{% endif %}">Endpoint Audit</a>
+                {% endif %}
+                <a href="{{ url_for('mfa_setup') }}" class="{% if request.endpoint == 'mfa_setup' %}active{% endif %}">MFA Security</a>
+            </nav>
+
+            <div class="nav-user">
+                <span><strong>{{ session['username'] }}</strong></span>
+                <span class="badge badge-info">{{ session['role'] }}</span>
+                <a href="{{ url_for('logout') }}" class="btn btn-secondary btn-sm">Sign Out</a>
+            </div>
+        </div>
+    </header>
+    {% endif %}
+
+    <main class="{% if session.get('username') %}container{% endif %}">
+        {% if session.get('username') %}
+            {% with messages = get_flashed_messages(with_categories=true) %}
+                {% if messages %}
+                    {% for category, msg in messages %}
+                        <div class="alert alert-{{ category if category in ('ok', 'error', 'warning', 'info') else 'info' }}" role="status">
+                            {{ msg }}
+                        </div>
+                    {% endfor %}
+                {% endif %}
+            {% endwith %}
+        {% endif %}
+
+        {% block content %}{% endblock %}
+    </main>
+
+    {% if session.get('username') %}
+    <footer class="site-footer">
+        <span>SecureVault Micro-Finance — Trust is built on evidence.</span>
+        <span>Protected by TLS · Argon2id · AES-256-GCM (AAD) · Ed25519 · HMAC-SHA256 Chain · Timeout {{ session_timeout_min }}m</span>
+    </footer>
+    {% endif %}
+
+    <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</body>
+</html>

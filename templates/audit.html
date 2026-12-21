@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Audit Log — SecureVault{% endblock %}
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Tamper-Evident Audit Log</h1>
+        <p class="page-subtitle">Chronological tamper-evident ledger preserving legacy v1 SHA-256 entries and authenticating new entries with keyed v2 HMAC-SHA256.</p>
+    </div>
+    <form method="POST" action="{{ url_for('verify_audit') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-primary">Verify Chain Integrity</button>
+    </form>
+</div>
+
+{% if chain_status['valid'] %}
+<div class="alert alert-ok" role="status">
+    <strong>Chain Verified:</strong> {{ chain_status['count'] }} entries intact ({{ chain_status['v1_count'] }} legacy v1 SHA-256 · {{ chain_status['v2_count'] }} keyed v2 HMAC-SHA256{% if chain_status['transition_id'] %} · transition at #{{ chain_status['transition_id'] }}{% endif %}).
+</div>
+{% else %}
+<div class="alert alert-error" role="alert">
+    <strong>Integrity Alert:</strong> Chain verification failed at ID #{{ chain_status['broken_id'] }}. {{ chain_status['reason'] }} New audit appends are blocked until resolved.
+</div>
+{% endif %}
+
+<section class="card">
+    <div class="card-header">
+        <h2 class="card-title">Complete Hash-Chained Ledger ({{ logs | length }} entries)</h2>
+        <a href="{{ url_for('timeline') }}" class="btn btn-secondary btn-sm">Filter in Timeline</a>
+    </div>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Timestamp (UTC)</th>
+                    <th>Scheme</th>
+                    <th>Category</th>
+                    <th>Actor</th>
+                    <th>Action</th>
+                    <th>Details</th>
+                    <th>Entry Digest</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for log in logs %}
+                <tr class="{% if log['severity'] == 'critical' %}row-critical{% endif %}">
+                    <td class="mono">#{{ log['id'] }}</td>
+                    <td class="mono">{{ log['timestamp'][:19].replace('T', ' ') }}</td>
+                    <td>
+                        {% if log['hash_version'] == 'v2' %}
+                            <span class="badge badge-ok">v2 HMAC</span>
+                            {% if log['key_id'] %}<div class="sig-meta">{{ log['key_id'] }}</div>{% endif %}
+                        {% else %}
+                            <span class="badge badge-neutral">v1 SHA-256</span>
+                        {% endif %}
+                    </td>
+                    <td><span class="badge badge-neutral">{{ log['category'] }}</span></td>
+                    <td class="mono">{{ log['actor'] }}</td>
+                    <td>
+                        <span class="badge {% if log['severity'] == 'critical' %}badge-danger{% elif log['severity'] == 'warning' %}badge-warn{% elif log['severity'] == 'ok' %}badge-ok{% else %}badge-info{% endif %}">
+                            {{ log['action'] }}
+                        </span>
+                    </td>
+                    <td>{{ log['details'] }}</td>
+                    <td class="mono">{{ log['entry_hash'][:10] }}…</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="8" class="empty-state">No audit records found.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endblock %}

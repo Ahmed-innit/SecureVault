@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}{{ code }} {{ title }} — SecureVault{% endblock %}
+{% block content %}
+<div class="card error-card">
+    <div class="error-code">{{ code }}</div>
+    <h1 class="card-title">{{ title }}</h1>
+    <p class="card-desc">{{ message }}</p>
+    <div class="actions-row error-actions">
+        <a href="{{ url_for('dashboard') if session.get('username') else url_for('login') }}" class="btn btn-primary">
+            {{ 'Return to Dashboard' if session.get('username') else 'Return to Sign In' }}
+        </a>
+    </div>
+</div>
+{% endblock %}

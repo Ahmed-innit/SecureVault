@@ -1,0 +1,39 @@
+# Environment & secrets (NEVER commit)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+cert.pem
+key.pem
+ed25519_private.pem
+ed25519_public.pem
+
+# Database files & backups
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.bak
+securevault.db
+
+# Python environment & caches
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Runtime logs / temporary artifacts
+*.log
+tmp/

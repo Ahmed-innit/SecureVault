@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Sign In — SecureVault Micro-Finance{% endblock %}
+{% block content %}
+<div class="auth-shell">
+    <div class="auth-card">
+        <div class="auth-brand">
+            <div class="brand-mark">
+                <span class="brand-dot" aria-hidden="true"></span>
+                SECUREVAULT
+            </div>
+            <div class="brand-sub">Micro-Finance Security Operations</div>
+            <p class="auth-tagline">Trust is built on evidence.</p>
+        </div>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                {% for category, msg in messages %}
+                    <div class="alert alert-{{ category if category in ('ok', 'error', 'warning', 'info') else 'info' }}" role="alert">
+                        {{ msg }}
+                    </div>
+                {% endfor %}
+            {% endif %}
+        {% endwith %}
+
+        <form method="POST" action="{{ url_for('login') }}" autocomplete="off">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+            <div class="form-group">
+                <label class="form-label" for="username">Username</label>
+                <input class="input" id="username" name="username" type="text" required autocomplete="username" placeholder="Enter your username">
+            </div>
+
+            <div class="form-group">
+                <label class="form-label" for="password">Password</label>
+                <div class="input-row">
+                    <input class="input" id="password" name="password" type="password" required autocomplete="current-password" placeholder="Enter your password">
+                    <button type="button" class="pw-toggle" data-toggle-password="password" aria-pressed="false" aria-label="Show or hide password">Show</button>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label" for="totp_code">Authenticator Code (6 digits)</label>
+                <input class="input mono" id="totp_code" name="totp_code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="000000" autocomplete="one-time-code">
+                <div class="form-hint">Mandatory for officers and administrators, and for customers who opted into MFA.</div>
+            </div>
+
+            <button type="submit" class="btn btn-primary btn-block">Sign In Securely</button>
+        </form>
+
+        <div class="auth-footer">
+            Internal lending portal · All access attempts are logged in a tamper-evident audit chain.<br>
+            5 failed attempts trigger a 15-minute account lockout.
+        </div>
+    </div>
+</div>
+{% endblock %}

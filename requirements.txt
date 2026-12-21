@@ -1,0 +1,8 @@
+# SecureVault Micro-Finance — pinned runtime dependencies
+# Verified against the existing project virtualenv (Python 3.13)
+argon2-cffi==25.1.0
+cryptography==50.0.2
+Flask==3.1.3
+PyOTP==2.12.1
+qrcode==8.2
+Werkzeug==3.1.9

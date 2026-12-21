@@ -1,0 +1,424 @@
+{% extends "base.html" %}
+{% block title %}{{ role | capitalize }} Dashboard — SecureVault{% endblock %}
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">{{ role | capitalize }} Operations Dashboard</h1>
+        <p class="page-subtitle">
+            {% if role == 'customer' %}
+                View your protected profile, manage loan applications, and monitor your own account activity.
+            {% elif role == 'officer' %}
+                Review assigned borrowers with masked PII by default. Decisions are signed with Ed25519.
+            {% elif role == 'auditor' %}
+                Read-only compliance verification of loan signatures, hash-chained audit logs, and security alerts.
+            {% elif role == 'admin' %}
+                System security posture, account lockout controls, and cryptographic readiness.
+            {% endif %}
+        </p>
+    </div>
+    <div class="actions-row">
+        {% if role == 'auditor' or role == 'admin' %}
+            <a href="{{ url_for('audit') }}" class="btn btn-secondary">Open Audit Log</a>
+        {% endif %}
+        <a href="{{ url_for('timeline') }}" class="btn btn-secondary">Security Timeline</a>
+    </div>
+</div>
+
+{% if role == 'customer' %}
+    <div class="stat-grid">
+        <div class="stat-card">
+            <div class="stat-label">Profile Protection</div>
+            <div class="stat-value ok">{% if customer['aad_protected'] %}AES-GCM v2{% else %}AES-GCM{% endif %}</div>
+            <div class="stat-note">CNIC, income & account encrypted at rest</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Loan Applications</div>
+            <div class="stat-value">{{ loans | length }}</div>
+            <div class="stat-note">Submitted under your account</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Two-Factor Auth (MFA)</div>
+            <div class="stat-value {% if mfa_enabled %}ok{% else %}warn{% endif %}">{{ 'Enabled' if mfa_enabled else 'Optional' }}</div>
+            <div class="stat-note"><a href="{{ url_for('mfa_setup') }}">Manage authenticator setup</a></div>
+        </div>
+    </div>
+
+    <div class="two-col">
+        <section class="card">
+            <div class="card-header">
+                <div>
+                    <h2 class="card-title">My Protected Profile — {{ customer['full_name'] }}</h2>
+                    <p class="card-desc">Sensitive values are masked by default. Every reveal is recorded in the audit log and auto-hides after {{ auto_hide_seconds }}s.</p>
+                </div>
+                <a href="{{ url_for('view_customer', customer_id=customer['id']) }}" class="btn btn-secondary btn-sm">Full Record</a>
+            </div>
+            <div class="pii-list">
+                {% for key, label, masked in [('cnic', 'National ID (CNIC)', customer['cnic_masked']), ('income', 'Monthly Income', customer['income_masked']), ('account', 'Bank Account', customer['account_masked'])] %}
+                <div class="pii-row" data-pii-field="dash-{{ key }}">
+                    <div class="pii-meta">
+                        <span class="pii-label">{{ label }}</span>
+                        <span class="pii-value" data-pii-value data-masked-value="{{ masked }}" data-state="masked">{{ masked }}</span>
+                    </div>
+                    <div class="pii-actions">
+                        <span class="pii-timer" data-pii-timer></span>
+                        <button type="button" class="btn btn-secondary btn-sm"
+                                data-reveal-url="{{ url_for('reveal_customer_field', customer_id=customer['id']) }}"
+                                data-field="{{ key }}"
+                                data-csrf="{{ csrf_token() }}">Reveal</button>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+        </section>
+
+        <section class="card">
+            <div class="card-header">
+                <div>
+                    <h2 class="card-title">Apply for a Small Loan</h2>
+                    <p class="card-desc">New applications enter PENDING status for your assigned officer's review (PKR 1,000 – 500,000).</p>
+                </div>
+            </div>
+            <form method="POST" action="{{ url_for('apply_loan') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="form-group">
+                    <label class="form-label" for="loan_amount">Requested Amount (PKR)</label>
+                    <input class="input mono" id="loan_amount" name="amount" type="number" min="1000" max="500000" step="500" required placeholder="e.g. 25000">
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="loan_purpose">Loan Purpose</label>
+                    <input class="input" id="loan_purpose" name="purpose" type="text" minlength="3" maxlength="120" required placeholder="e.g. Inventory restock">
+                </div>
+                <button type="submit" class="btn btn-primary">Submit Application</button>
+            </form>
+        </section>
+    </div>
+
+    <section class="card">
+        <div class="card-header">
+            <h2 class="card-title">My Loan Applications</h2>
+        </div>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr><th>Loan ID</th><th>Amount (PKR)</th><th>Purpose</th><th>Status</th><th>Decision Date (UTC)</th></tr>
+                </thead>
+                <tbody>
+                    {% for loan in loans %}
+                    <tr>
+                        <td class="mono">#{{ loan['id'] }}</td>
+                        <td class="mono">{{ "{:,.2f}".format(loan['amount']) }}</td>
+                        <td>{{ loan['purpose'] }}</td>
+                        <td>
+                            {% if loan['status'] == 'APPROVED' %}<span class="badge badge-ok">Approved</span>
+                            {% elif loan['status'] == 'REJECTED' %}<span class="badge badge-danger">Rejected</span>
+                            {% else %}<span class="badge badge-warn">Pending</span>{% endif %}
+                        </td>
+                        <td class="mono">{{ loan['decided_at'][:19].replace('T', ' ') if loan['decided_at'] else '—' }}</td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="5" class="empty-state">No loan applications submitted yet.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+{% elif role == 'officer' %}
+    <div class="stat-grid">
+        <div class="stat-card">
+            <div class="stat-label">Assigned Customers</div>
+            <div class="stat-value">{{ customers | length }}</div>
+            <div class="stat-note">Scoped by assignment policy</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Pending Decisions</div>
+            <div class="stat-value {% if pending_count > 0 %}warn{% else %}ok{% endif %}">{{ pending_count }}</div>
+            <div class="stat-note">Awaiting Ed25519-signed decision</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">PII Display Mode</div>
+            <div class="stat-value ok">Masked</div>
+            <div class="stat-note">Reveal actions are logged to audit chain</div>
+        </div>
+    </div>
+
+    <section class="card">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">Assigned Customer Loan Queue</h2>
+                <p class="card-desc">Open a customer's detail record to reveal individual PII fields with audit logging.</p>
+            </div>
+        </div>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Loan</th>
+                        <th>Borrower</th>
+                        <th>CNIC (Masked)</th>
+                        <th>Amount (PKR)</th>
+                        <th>Purpose</th>
+                        <th>Status</th>
+                        <th>Decision / Record</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in loans %}
+                    <tr>
+                        <td class="mono">#{{ row['id'] }}</td>
+                        <td><a href="{{ url_for('view_customer', customer_id=row['customer_id']) }}">{{ row['full_name'] }}</a></td>
+                        <td class="mono">{{ row['cnic_masked'] }}</td>
+                        <td class="mono">{{ "{:,.2f}".format(row['amount']) }}</td>
+                        <td>{{ row['purpose'] }}</td>
+                        <td>
+                            {% if row['status'] == 'APPROVED' %}<span class="badge badge-ok">Approved</span>
+                            {% elif row['status'] == 'REJECTED' %}<span class="badge badge-danger">Rejected</span>
+                            {% else %}<span class="badge badge-warn">Pending</span>{% endif %}
+                        </td>
+                        <td>
+                            {% if row['status'] == 'PENDING' %}
+                            <div class="actions-row">
+                                <form method="POST" action="{{ url_for('decide_loan', loan_id=row['id']) }}" class="inline-form">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <input type="text" name="decision_notes" class="input input-compact" maxlength="240" placeholder="Optional decision note" aria-label="Decision note">
+                                    <button type="submit" name="decision" value="APPROVED" class="btn btn-primary btn-sm">Approve</button>
+                                    <button type="submit" name="decision" value="REJECTED" class="btn btn-danger btn-sm">Reject</button>
+                                </form>
+                                <a href="{{ url_for('view_customer', customer_id=row['customer_id']) }}" class="btn btn-secondary btn-sm">Details</a>
+                            </div>
+                            {% else %}
+                            <div class="actions-row">
+                                <span class="badge badge-neutral">Signed · {{ row['decided_at'][:10] }}</span>
+                                <a href="{{ url_for('view_customer', customer_id=row['customer_id']) }}" class="btn btn-secondary btn-sm">Details</a>
+                            </div>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="7" class="empty-state">No loan applications assigned to you.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+{% elif role == 'auditor' %}
+    <div class="stat-grid">
+        <div class="stat-card">
+            <div class="stat-label">Audit Chain Integrity</div>
+            <div class="stat-value {% if chain_status['valid'] %}ok{% else %}danger{% endif %}">
+                {{ 'INTACT' if chain_status['valid'] else 'BROKEN' }}
+            </div>
+            <div class="stat-note">{{ chain_status['v1_count'] }} v1 SHA-256 · {{ chain_status['v2_count'] }} v2 HMAC</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Ed25519 Signatures</div>
+            <div class="stat-value {% if invalid_sigs > 0 %}danger{% else %}ok{% endif %}">
+                {{ valid_sigs }} Valid{% if invalid_sigs > 0 %} · {{ invalid_sigs }} Invalid{% endif %}
+            </div>
+            <div class="stat-note">Verified on page load</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Security Warnings</div>
+            <div class="stat-value {% if alert_count > 0 %}warn{% else %}ok{% endif %}">{{ alert_count }}</div>
+            <div class="stat-note">Auth, RBAC, tamper & network events</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Network Alerts</div>
+            <div class="stat-value {% if network_alerts > 0 %}warn{% else %}ok{% endif %}">{{ network_alerts }}</div>
+            <div class="stat-note">Logged from net_monitor.py</div>
+        </div>
+    </div>
+
+    {% if not chain_status['valid'] %}
+    <div class="alert alert-error" role="alert">
+        <strong>CRITICAL INTEGRITY ALERT:</strong> Audit chain broken at ID #{{ chain_status['broken_id'] }}. {{ chain_status['reason'] }}
+    </div>
+    {% endif %}
+
+    <section class="card">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">Loan Decision Signature Verification (Read-Only)</h2>
+                <p class="card-desc">Auditors verify decision integrity without accessing decrypted CNIC, income, or bank account fields.</p>
+            </div>
+            <span class="badge badge-neutral">Read-Only Role</span>
+        </div>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr><th>Loan ID</th><th>Customer</th><th>Amount (PKR)</th><th>Status</th><th>Decided By</th><th>Timestamp (UTC)</th><th>Ed25519 Signature</th></tr>
+                </thead>
+                <tbody>
+                    {% for row in loans %}
+                    <tr class="{% if row['status'] != 'PENDING' and not row['sig_valid'] %}row-critical{% endif %}">
+                        <td class="mono">#{{ row['id'] }}</td>
+                        <td>{{ row['full_name'] }}</td>
+                        <td class="mono">{{ "{:,.2f}".format(row['amount']) }}</td>
+                        <td>
+                            {% if row['status'] == 'APPROVED' %}<span class="badge badge-ok">Approved</span>
+                            {% elif row['status'] == 'REJECTED' %}<span class="badge badge-danger">Rejected</span>
+                            {% else %}<span class="badge badge-warn">Pending</span>{% endif %}
+                        </td>
+                        <td class="mono">{{ row['officer_username'] or '—' }}</td>
+                        <td class="mono">{{ row['decided_at'][:19].replace('T', ' ') if row['decided_at'] else '—' }}</td>
+                        <td>
+                            {% if row['status'] == 'PENDING' %}
+                                <span class="badge badge-neutral">Awaiting Decision</span>
+                            {% elif row['sig_valid'] %}
+                                <span class="badge badge-ok">Valid Signature</span>
+                                <div class="sig-meta">{{ row['sig_version'] }} · {{ row['sig_key_id'] }}</div>
+                            {% else %}
+                                <span class="badge badge-danger">Tamper Detected</span>
+                                <div class="sig-meta">{{ row['sig_reason'] or 'Verification failed' }}</div>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="7" class="empty-state">No loan records present.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="card">
+        <div class="card-header">
+            <h2 class="card-title">Recent Security Activity</h2>
+            <a href="{{ url_for('timeline') }}" class="btn btn-secondary btn-sm">View Full Timeline</a>
+        </div>
+        <div class="timeline">
+            {% for ev in recent_events %}
+            <div class="timeline-item sev-{{ ev['severity'] }}">
+                <div class="tl-time">{{ ev['timestamp'][:19].replace('T', ' ') }}</div>
+                <div><span class="badge badge-neutral">{{ ev['category'] }}</span></div>
+                <div>
+                    <div class="tl-action">{{ ev['action'] }}</div>
+                    <div class="tl-details">{{ ev['details'] }}</div>
+                </div>
+                <div class="tl-actor">{{ ev['actor'] }}</div>
+            </div>
+            {% endfor %}
+        </div>
+    </section>
+
+{% elif role == 'admin' %}
+    <div class="stat-grid">
+        <div class="stat-card">
+            <div class="stat-label">TLS Certificate</div>
+            <div class="stat-value {% if status['tls']['valid'] %}ok{% else %}danger{% endif %}">
+                {{ 'VALID' if status['tls']['valid'] else 'ISSUE' }}
+            </div>
+            <div class="stat-note">
+                {% if status['tls']['not_after'] %}Expires {{ status['tls']['not_after'] }} ({{ status['tls']['days_remaining'] }}d){% else %}{{ status['tls']['subject'] }}{% endif %}
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">AES-256-GCM AAD Coverage</div>
+            <div class="stat-value {% if status['aad_fields'] == status['total_fields'] %}ok{% else %}warn{% endif %}">
+                {{ status['aad_fields'] }}/{{ status['total_fields'] }}
+            </div>
+            <div class="stat-note">Customer PII fields bound with v2 AAD</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Audit Chain Status</div>
+            <div class="stat-value {% if status['chain']['valid'] %}ok{% else %}danger{% endif %}">
+                {{ 'INTACT' if status['chain']['valid'] else 'BROKEN' }}
+            </div>
+            <div class="stat-note">{{ status['chain']['count'] }} verified records</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Locked Accounts</div>
+            <div class="stat-value {% if status['locked_count'] > 0 %}warn{% else %}ok{% endif %}">{{ status['locked_count'] }}</div>
+            <div class="stat-note">Network alerts logged: {{ status['network_alerts'] }}</div>
+        </div>
+    </div>
+
+    <section class="card">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">User Accounts & Lockout Management</h2>
+                <p class="card-desc">Password hashes, TOTP secrets, and cryptographic keys are never queried or displayed here.</p>
+            </div>
+        </div>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr><th>ID</th><th>Username</th><th>Role</th><th>MFA Policy</th><th>Failed Attempts</th><th>Status</th><th>Action</th></tr>
+                </thead>
+                <tbody>
+                    {% for u in users %}
+                    <tr>
+                        <td class="mono">#{{ u['id'] }}</td>
+                        <td class="mono">{{ u['username'] }}</td>
+                        <td><span class="badge badge-info">{{ u['role'] }}</span></td>
+                        <td>
+                            {% if u['role'] in ('officer', 'admin') %}
+                                <span class="badge badge-ok">Mandatory · Active</span>
+                            {% elif u['mfa_enabled'] %}
+                                <span class="badge badge-ok">Optional · Enabled</span>
+                            {% else %}
+                                <span class="badge badge-neutral">Optional · Off</span>
+                            {% endif %}
+                        </td>
+                        <td class="mono">{{ u['failed_attempts'] }} / 5</td>
+                        <td>
+                            {% if u['is_locked'] %}
+                                <span class="badge badge-danger">Locked</span>
+                            {% else %}
+                                <span class="badge badge-ok">Active</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if u['is_locked'] or u['failed_attempts'] > 0 %}
+                            <form method="POST" action="{{ url_for('unlock_user', user_id=u['id']) }}" data-confirm="Unlock account {{ u['username'] }}?">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" class="btn btn-secondary btn-sm">Unlock / Reset</button>
+                            </form>
+                            {% else %}
+                                <span class="badge badge-neutral">—</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <div class="note-box">
+            <strong>Separation of Duties:</strong> Administrators can unlock accounts and inspect system health, but cannot approve loans, alter Ed25519 signatures, bypass staff MFA, or modify historical audit log entries.
+        </div>
+    </section>
+
+    <section class="card">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">Cryptographic Key Posture (Identifiers Only)</h2>
+                <p class="card-desc">Key material is never exposed. Fingerprints confirm separation of duties across encryption, signing, and audit authentication.</p>
+            </div>
+            <a href="{{ url_for('endpoint_audit') }}" class="btn btn-secondary btn-sm">Endpoint Audit</a>
+        </div>
+        <div class="kv-grid">
+            <div class="kv-item">
+                <div class="kv-key">Data Encryption</div>
+                <div class="kv-val">{{ status['keys']['aes']['key_id'] }}</div>
+                <div class="kv-meta">{{ status['keys']['aes']['algorithm'] }}</div>
+            </div>
+            <div class="kv-item">
+                <div class="kv-key">Audit Authentication</div>
+                <div class="kv-val">{{ status['keys']['audit_hmac']['key_id'] }}</div>
+                <div class="kv-meta">{{ status['keys']['audit_hmac']['algorithm'] }}</div>
+            </div>
+            <div class="kv-item">
+                <div class="kv-key">Loan Signatures</div>
+                <div class="kv-val">{{ status['keys']['ed25519']['key_id'] }}</div>
+                <div class="kv-meta">{{ status['keys']['ed25519']['algorithm'] }}</div>
+            </div>
+            <div class="kv-item">
+                <div class="kv-key">Key Separation</div>
+                <div class="kv-val">{{ 'Separated' if status['keys']['separated'] else 'Incomplete' }}</div>
+                <div class="kv-meta">Single server Ed25519 key (not per-officer HSM)</div>
+            </div>
+        </div>
+    </section>
+{% endif %}
+{% endblock %}
